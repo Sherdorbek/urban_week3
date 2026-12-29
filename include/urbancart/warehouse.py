@@ -96,27 +96,33 @@ def load_sales(conn, business_date: dt.date, batches: dict) -> None:
         conn.rollback()
         raise
 
-            
-    
-    
-
 
 def build_daily_summary(conn, business_date: dt.date) -> None:
     """T6. (Re)build daily_store_sales for this business day."""
-    # receipts = len(set([row["receipt_id"] for row in v.rows if row["qty"] > 0]))
-    #         items += sum([row["qty"] for row in v.rows if row["qty"] > 0])
-    #         gross_amount += sum([row["amount"] for row in v.rows if row["qty"] > 0])
-    #         refunds_amount += sum([row["amount"] for row in v.rows if row["qty"] < 0])
-    #         net_amount = gross_amount - refunds_amount
-
-    #         cur.execute("""
-    #             insert into urbancart.daily_store_sales 
-    #             (business_date, store_id, receipts, items, gross_amount, refunds_amount, net_amount)
-    #             values(%s,%s,%s,%s,%s,%s,%s)""",
-    #             (business_date,k,receipts,items,gross_amount,refunds_amount,net_amount)
-    #         )
-    raise NotImplementedError
-
+    try:
+        with conn.cursor() as cur:
+        cur.execute("DELETE FROM urbancart.daily_store_sales WHERE business_date = %s", (business_date,))
+        cur.execute("""INSERT INTO urbancart.daily_store_sales
+                       (business_date, store_id, receipts, items,
+                        gross_amount, refunds_amount, net_amount)
+                        select
+                            a.business_date,
+                            a.store_id,
+                            count(DISTINCT b.receipt_id) FILTER (WHERE b.qty > 0) AS receipts,
+                            coalesce(sum(b.qty) FILTER (WHERE b.qty > 0), 0) AS items,
+                            coalesce(sum(b.amount) FILTER (WHERE b.qty > 0), 0) AS gross_amount,
+                            -coalesce(sum(b.amount) FILTER (WHERE b.qty < 0), 0) AS refunds_amount,
+                            coalesce(sum(b.amount), 0) AS net_amount
+                        from urbancart.load_audit a
+                        left join urbancart.sales_lines b
+                        on a.store_id = b.store_id and a.business_date = b.business_date
+                        where a.business_date = %s
+                        group by a.business_date,a.store_id""",
+                    (business_date,))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
 
 def check_quality(conn, business_date: dt.date, max_reject_rate: float) -> list[str]:
     """T7. [] when the day is fine, else e.g. ['HIGH_REJECTS:S08'] or ['NO_DATA']."""
