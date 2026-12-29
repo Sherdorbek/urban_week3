@@ -62,11 +62,59 @@ def create_tables(conn) -> None:
 def load_sales(conn, business_date: dt.date, batches: dict) -> None:
     """T5. Write sales_lines, rejects and load_audit for this business day. Safe to re-run;
     one transaction."""
-    raise NotImplementedError
+    
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM urbancart.sales_lines WHERE business_date = %s", (business_date,))
+            cur.execute("DELETE FROM urbancart.rejects WHERE business_date = %s", (business_date,))
+            cur.execute("DELETE FROM urbancart.load_audit WHERE business_date = %s", (business_date,))
+    
+    
+            for k, v in batches.items():
+                for row in v.rows:
+                    cur.execute("""
+                        insert into urbancart.sales_lines (business_date, store_id, receipt_id, line_no,sold_at, sku, qty, unit_price, discount, amount, payment)
+                        values(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) """,
+                        (business_date,k,row["receipt_id"],row["line_no"],row['sold_at'],row["sku"],row["qty"],row["unit_price"],row["discount"],row["amount"],row["payment"])
+                    )
+                
+                for reject in v.rejects:
+                    cur.execute("""
+                        insert into urbancart.rejects (business_date, store_id, file_name, line_number, reason)
+                        values(%s,%s,%s,%s,%s)""",
+                        (business_date,k,v.file_name,reject[0],reject[1])
+                    )
+    
+                cur.execute("""
+                    insert into urbancart.load_audit 
+                    (business_date, store_id, file_name, rows_read, rows_loaded, rows_rejected, duplicates)
+                    values(%s,%s,%s,%s,%s,%s,%s)""",
+                    (business_date,k,v.file_name,v.rows_read,len(v.rows),len(v.rejects),v.duplicates)
+                )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+            
+    
+    
 
 
 def build_daily_summary(conn, business_date: dt.date) -> None:
     """T6. (Re)build daily_store_sales for this business day."""
+    # receipts = len(set([row["receipt_id"] for row in v.rows if row["qty"] > 0]))
+    #         items += sum([row["qty"] for row in v.rows if row["qty"] > 0])
+    #         gross_amount += sum([row["amount"] for row in v.rows if row["qty"] > 0])
+    #         refunds_amount += sum([row["amount"] for row in v.rows if row["qty"] < 0])
+    #         net_amount = gross_amount - refunds_amount
+
+    #         cur.execute("""
+    #             insert into urbancart.daily_store_sales 
+    #             (business_date, store_id, receipts, items, gross_amount, refunds_amount, net_amount)
+    #             values(%s,%s,%s,%s,%s,%s,%s)""",
+    #             (business_date,k,receipts,items,gross_amount,refunds_amount,net_amount)
+    #         )
     raise NotImplementedError
 
 
