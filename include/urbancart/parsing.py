@@ -3,30 +3,30 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("Asia/Tashkent")
 
-FORMATS = (
-    "%Y-%m-%d %H:%M:%S",
-    "%d.%m.%Y %H:%M:%S",
+LOCAL_FORMATS = (
+    (r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}", "%Y-%m-%d %H:%M:%S"),
+    (r"[0-9]{2}\.[0-9]{2}\.[0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2}", "%d.%m.%Y %H:%M:%S"),
 )
+
+OFFSET_SHAPE = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}:[0-9]{2})"
 
 
 def parse_sold_at(text: str) -> dt.datetime:
     """'2026-12-05 14:40:47', '05.12.2026 14:40:47' (Tashkent), '2026-12-05T09:40:47Z',
     '2026-12-05T14:40:47+05:00'  ->  timezone-aware datetime in Asia/Tashkent."""
 
-    for fmt in FORMATS:
-        try:
+    for shape, fmt in LOCAL_FORMATS:
+        if re.fullmatch(shape, text):
             return dt.datetime.strptime(text, fmt).replace(tzinfo=TZ)
-        except ValueError:
-            continue
-    try:
+
+    if re.fullmatch(OFFSET_SHAPE, text):
         return dt.datetime.fromisoformat(text).astimezone(TZ)
-    except ValueError:
-        pass
 
     raise ValueError(f"Unrecognized datetime format: {text!r}")
 
@@ -66,7 +66,7 @@ def parse_price(text: str) -> Decimal:
 def parse_discount(text: str) -> Decimal:
     """'' -> 0, '0.15' / '0,15' / '15%' -> 0.15. Must be >= 0 and < 1."""
     if text == "":
-        return 0
+        return Decimal("0")
     is_p = text[-1] == '%'
     if is_p:
         text = text[:-1]

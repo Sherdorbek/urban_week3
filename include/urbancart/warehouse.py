@@ -127,13 +127,17 @@ def build_daily_summary(conn, business_date: dt.date) -> None:
 def check_quality(conn, business_date: dt.date, max_reject_rate: float) -> list[str]:
     """T7. [] when the day is fine, else e.g. ['HIGH_REJECTS:S08'] or ['NO_DATA']."""
 
-    with conn.cursor() as cur:
-        cur.execute("""SELECT store_id, rows_read, rows_rejected
-                       FROM urbancart.load_audit
-                       WHERE business_date = %s
-                       ORDER BY store_id""", (business_date,))
-        rows = cur.fetchall()
-    conn.commit()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("""SELECT store_id, rows_read, rows_rejected
+                           FROM urbancart.load_audit
+                           WHERE business_date = %s
+                           ORDER BY store_id""", (business_date,))
+            rows = cur.fetchall()
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
 
     if len(rows) == 0:
         return ["NO_DATA"]

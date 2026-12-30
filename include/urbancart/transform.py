@@ -31,13 +31,14 @@ def read_sales_file(path, business_date: dt.date, catalog: dict[str, str]) -> Ba
     path = Path(path)
     batch = Batch(file_name=path.name)
     added_rows = set()
-    line = 1
-    with open(path, newline="", encoding="utf-8") as f:
+    with open(path, newline="", encoding="utf-8-sig") as f:
         header = f.readline()
         delim = ";" if ";" in header else ","
         f.seek(0)
-        for r in csv.DictReader(f, delimiter=delim):
-            line += 1
+        reader = csv.DictReader(f, delimiter=delim)
+        for r in reader:
+            line = reader.line_num
+            batch.rows_read += 1
             newr = {}
             newr["receipt_id"] = r["receipt_id"]
             newr["line_no"] = int(r["line_no"])
@@ -84,11 +85,4 @@ def read_sales_file(path, business_date: dt.date, catalog: dict[str, str]) -> Ba
                 newr["amount"] = (newr["qty"]*newr["unit_price"]*(1 - newr["discount"])).quantize(Decimal("0.01"), ROUND_HALF_UP)
                 batch.rows.append(newr)
 
-        batch.rows_read = line - 1
-        return batch
-        
-
-
-
-
-
+    return batch
