@@ -62,14 +62,13 @@ def create_tables(conn) -> None:
 def load_sales(conn, business_date: dt.date, batches: dict) -> None:
     """T5. Write sales_lines, rejects and load_audit for this business day. Safe to re-run;
     one transaction."""
-    
+
     try:
         with conn.cursor() as cur:
             cur.execute("DELETE FROM urbancart.sales_lines WHERE business_date = %s", (business_date,))
             cur.execute("DELETE FROM urbancart.rejects WHERE business_date = %s", (business_date,))
             cur.execute("DELETE FROM urbancart.load_audit WHERE business_date = %s", (business_date,))
-    
-    
+
             for k, v in batches.items():
                 for row in v.rows:
                     cur.execute("""
@@ -77,16 +76,16 @@ def load_sales(conn, business_date: dt.date, batches: dict) -> None:
                         values(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) """,
                         (business_date,k,row["receipt_id"],row["line_no"],row['sold_at'],row["sku"],row["qty"],row["unit_price"],row["discount"],row["amount"],row["payment"])
                     )
-                
+
                 for reject in v.rejects:
                     cur.execute("""
                         insert into urbancart.rejects (business_date, store_id, file_name, line_number, reason)
                         values(%s,%s,%s,%s,%s)""",
                         (business_date,k,v.file_name,reject[0],reject[1])
                     )
-    
+
                 cur.execute("""
-                    insert into urbancart.load_audit 
+                    insert into urbancart.load_audit
                     (business_date, store_id, file_name, rows_read, rows_loaded, rows_rejected, duplicates)
                     values(%s,%s,%s,%s,%s,%s,%s)""",
                     (business_date,k,v.file_name,v.rows_read,len(v.rows),len(v.rejects),v.duplicates)
@@ -101,8 +100,8 @@ def build_daily_summary(conn, business_date: dt.date) -> None:
     """T6. (Re)build daily_store_sales for this business day."""
     try:
         with conn.cursor() as cur:
-        cur.execute("DELETE FROM urbancart.daily_store_sales WHERE business_date = %s", (business_date,))
-        cur.execute("""INSERT INTO urbancart.daily_store_sales
+            cur.execute("DELETE FROM urbancart.daily_store_sales WHERE business_date = %s", (business_date,))
+            cur.execute("""INSERT INTO urbancart.daily_store_sales
                        (business_date, store_id, receipts, items,
                         gross_amount, refunds_amount, net_amount)
                         select
@@ -124,6 +123,24 @@ def build_daily_summary(conn, business_date: dt.date) -> None:
         conn.rollback()
         raise
 
+
 def check_quality(conn, business_date: dt.date, max_reject_rate: float) -> list[str]:
     """T7. [] when the day is fine, else e.g. ['HIGH_REJECTS:S08'] or ['NO_DATA']."""
-    raise NotImplementedError
+
+    with conn.cursor() as cur:
+        cur.execute("""SELECT store_id, rows_read, rows_rejected
+                       FROM urbancart.load_audit
+                       WHERE business_date = %s
+                       ORDER BY store_id""", (business_date,))
+        rows = cur.fetchall()
+    conn.commit()
+
+    if len(rows) == 0:
+        return ["NO_DATA"]
+
+    result = []
+    for row in rows:
+        if row[1] > 0 and row[2] / row[1] > max_reject_rate:
+            result.append(f"HIGH_REJECTS:{row[0]}")
+
+    return result
